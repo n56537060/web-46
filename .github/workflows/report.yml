@@ -1,0 +1,35 @@
+name: Generate reports
+run-name: Generate reports / ${{ github.event.repository.name }}
+on:
+  push:
+    branches: [main]
+    paths: [report-start]
+permissions:
+  contents: write
+concurrency:
+  group: generate-reports
+  cancel-in-progress: false
+jobs:
+  report:
+    # Only the initial branch creation. Result commits cannot start another report.
+    if: github.event.created == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build report program
+        run: dotnet publish src/Reporter -c Release -o "$RUNNER_TEMP/reporter" --artifacts-path "$RUNNER_TEMP/build"
+      - name: Generate HTML pages
+        run: dotnet "$RUNNER_TEMP/reporter/Reporter.dll" "$GITHUB_WORKSPACE"
+      - name: Publish completed reports
+        run: |
+          set -euo pipefail
+          git config user.name "Report generator"
+          git config user.email "reports@users.noreply.github.com"
+          git add pages README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish HTML pages with request metadata"
+            git push origin HEAD:main
+          fi
